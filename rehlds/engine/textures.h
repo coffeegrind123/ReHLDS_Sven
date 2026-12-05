@@ -39,6 +39,11 @@ typedef struct texlumpinfo_s
 	int iTexFile;
 } texlumpinfo_t;
 
+// The largest texture side the engine stores (Svengine maps use 1024; GoldSrc's limit was 512),
+// and the largest WAD lump TEX_LoadLump reads: such a texture with a full palette, plus slack.
+const unsigned MAX_TEXTURE_SIDE = 4096;
+const int MAX_TEXTURE_LUMP = (int)sizeof(miptex_t) + 85 * 4096 * 4096 / 64 + 2 + 256 * 3 + 4096;
+
 extern texlumpinfo_t* lumpinfo;
 extern int nTexLumps;
 extern FILE* texfiles[128];
@@ -58,6 +63,7 @@ int lump_sorter(const void *lump1, const void *lump2);
 void ForwardSlashes(char *pname);
 qboolean TEX_InitFromWad(char *path);
 void TEX_CleanupWadInfo(void);
-int TEX_LoadLump(char *name, unsigned char *dest);
+unsigned char *TEX_LoadLump(char *name, int *size);
+int TEX_MiptexLumpBytes(const miptex_t *mt, int size);
 int FindMiptex(char *name);
 void TEX_AddAnimatingTextures(void);

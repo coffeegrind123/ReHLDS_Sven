@@ -33,6 +33,14 @@ int nTexLumps;
 FILE* texfiles[128];
 int nTexFiles;
 
+// The lump TEX_LoadLump last read, grown to the largest the map uses and freed with the WAD list.
+// It used to be a 348,996-byte array on Mod_LoadTextures' stack, which holds a 512x512 texture
+// at most. Sven Co-op's official map snd uses 1024x1024 ones (snd.wad snd_road2a..d, 1,393,452
+// bytes): the read ran off the top of the stack over the environment, failed there, and the
+// Sys_Error that followed died in getenv -- a segfault on every changelevel to snd.
+static unsigned char *g_texLump;
+static int g_texLumpSize;
+
 unsigned char texgammatable[256];
 texture_t * r_notexture_mip;
 
@@ -192,26 +200,80 @@ void TEX_CleanupWadInfo(void)
 
 	nTexLumps = 0;
 	nTexFiles = 0;
+
+	if (g_texLump)
+	{
+		Mem_Free(g_texLump);
+		g_texLump = NULL;
+		g_texLumpSize = 0;
+	}
 }
 
-int TEX_LoadLump(char *name, unsigned char *dest)
+// The lump's bytes, valid until the next call or TEX_CleanupWadInfo; NULL when no WAD has it.
+unsigned char *TEX_LoadLump(char *name, int *size)
 {
 	texlumpinfo_t *found;
 	texlumpinfo_t key;
 
+	*size = 0;
 	CleanupName(name, key.lump.name);
 	found = (texlumpinfo_t *)bsearch(&key, lumpinfo, nTexLumps, sizeof(texlumpinfo_t), lump_sorter);
-	if (found)
-	{
-		FS_Seek(texfiles[found->iTexFile], found->lump.filepos, FILESYSTEM_SEEK_HEAD);
-		SafeRead(texfiles[found->iTexFile], dest, found->lump.disksize);
-		return found->lump.disksize;
-	}
-	else
+	if (!found)
 	{
 		Con_SafePrintf("WARNING: texture lump \"%s\" not found\n", name);
-		return 0;
+		return NULL;
 	}
+
+	const int disksize = found->lump.disksize;
+	if (disksize < (int)sizeof(miptex_t) || disksize > MAX_TEXTURE_LUMP)
+	{
+		Con_SafePrintf("WARNING: texture lump \"%s\" has an impossible size (%d bytes)\n", name, disksize);
+		return NULL;
+	}
+
+	if (disksize > g_texLumpSize)
+	{
+		g_texLump = (unsigned char *)Mem_Realloc(g_texLump, disksize);
+		g_texLumpSize = disksize;
+	}
+
+	FS_Seek(texfiles[found->iTexFile], found->lump.filepos, FILESYSTEM_SEEK_HEAD);
+	if (FS_Read(g_texLump, disksize, 1, texfiles[found->iTexFile]) != disksize)
+	{
+		// A WAD cut short: the texture is missing, as it would be in a WAD that lacks it.
+		Con_SafePrintf("WARNING: texture lump \"%s\" could not be read (%d bytes)\n", name, disksize);
+		return NULL;
+	}
+
+	*size = disksize;
+	return g_texLump;
+}
+
+// The bytes a texture with this header needs -- header, 4 mip levels, palette size, palette --
+// when `size` bytes hold all of it and the dimensions are ones the engine can store; else 0.
+// The header and the palette size come from the file, so both are checked before they are used.
+// Takes the header with width and height already in host order, as Mod_LoadTextures has it.
+int TEX_MiptexLumpBytes(const miptex_t *mt, int size)
+{
+	if (size < (int)sizeof(miptex_t) + 2)
+		return 0;
+
+	const unsigned width = mt->width;
+	const unsigned height = mt->height;
+	if (!width || !height || width > MAX_TEXTURE_SIDE || height > MAX_TEXTURE_SIDE)
+		return 0;
+
+	const int pixels = 85 * (int)width * (int)height / 64;
+	const int withPaletteSize = (int)sizeof(miptex_t) + pixels + 2;
+	if (withPaletteSize > size)
+		return 0;
+
+	const int palette = *(const uint16 *)((const unsigned char *)mt + sizeof(miptex_t) + pixels);
+	const int total = withPaletteSize + palette * 3;
+	if (total > size)
+		return 0;
+
+	return total;
 }
 
 int FindMiptex(char *name)

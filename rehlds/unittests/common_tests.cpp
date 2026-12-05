@@ -148,3 +148,47 @@ TEST(BitsWritingReading, MSG, 1000)
 	MSG_EndBitReading(buf);
 
 }
+
+// A WAD texture lump must hold the miptex header, its 4 mip levels, the palette size and the
+// palette. Sven Co-op's official map snd ships 1024x1024 textures (snd.wad snd_road2a..d,
+// 1,393,452 bytes each); Mod_LoadTextures read every WAD lump into a 348,996-byte stack
+// buffer, ran off the top of the stack and crashed the server on every changelevel to snd.
+TEST(MiptexLumpBytes, Textures, 1000) {
+	struct testdata_t {
+		unsigned width, height;
+		int palette;	// colours, written after the pixels when the lump holds that field
+		int size;	// the lump's size on disk
+		int expected;	// TEX_MiptexLumpBytes: the bytes the texture needs, or 0
+	};
+
+	const int hdr = (int)sizeof(miptex_t);
+	const int px16 = 85 * 16 * 16 / 64;
+	const int px1k = 85 * 1024 * 1024 / 64;
+	testdata_t testdata[] = {
+		{ 16, 16, 256, hdr + px16 + 2 + 768, hdr + px16 + 2 + 768 },
+		{ 1024, 1024, 256, 1393452, 1393452 },		// snd_road2a, exactly
+		{ 1024, 1024, 256, 1393456, 1393452 },		// padded lump
+		{ 1024, 1024, 256, 1393451, 0 },		// palette cut short
+		{ 1024, 1024, 256, hdr + px1k + 1, 0 },		// palette size cut short
+		{ 1024, 1024, 256, hdr + 1000, 0 },		// ends inside the pixels
+		{ 16, 16, 0, hdr + px16 + 2, hdr + px16 + 2 },
+		{ 16, 16, 0, hdr - 1, 0 },			// not even a header
+		{ 0, 16, 0, hdr + 2, 0 },			// no pixels
+		{ 8192, 8192, 256, hdr + 2, 0 },		// beyond any engine's limit
+		{ 0xFFFFFFF0u, 16, 256, hdr + 2, 0 },		// would overflow the arithmetic
+	};
+
+	for (int i = 0; i < ARRAYSIZE(testdata); i++) {
+		testdata_t* d = &testdata[i];
+		std::vector<unsigned char> lump(d->size > hdr ? d->size : hdr, 0);
+		miptex_t* mt = (miptex_t*)lump.data();
+		mt->width = d->width;
+		mt->height = d->height;
+
+		const long long pixels = 85LL * d->width * d->height / 64;
+		if (pixels >= 0 && hdr + pixels + 2 <= (long long)lump.size())
+			*(uint16*)(lump.data() + hdr + pixels) = (uint16)d->palette;
+
+		LONGS_EQUAL("miptex lump bytes", d->expected, TEX_MiptexLumpBytes(mt, d->size));
+	}
+}

@@ -513,12 +513,12 @@ void Mod_LoadTextures(lump_t *l)
 	int max;
 	texture_t *tx2;
 	int num;
-	char dtexdata[348996];
 	texture_t *anims[10];
 	texture_t *altanims[10];
 	double starttime;
 	qboolean wads_parsed;
 	texture_t *tx;
+	int wadLumpSize;	// bytes of the WAD lump mt points into; 0 = embedded in the map
 
 	wads_parsed = 0;
 	starttime = Sys_FloatTime();
@@ -551,12 +551,19 @@ void Mod_LoadTextures(lump_t *l)
 				TEX_AddAnimatingTextures();
 				wads_parsed = 1;
 			}
-			if (!TEX_LoadLump(mt->name, (unsigned char *)dtexdata))
+			int lumpSize;
+			miptex_t *lump = (miptex_t *)TEX_LoadLump(mt->name, &lumpSize);
+			if (!lump)
 			{
 				m->dataofs[i] = -1;
 				continue;
 			}
-			mt = (miptex_t *)dtexdata;
+			mt = lump;
+			wadLumpSize = lumpSize;
+		}
+		else
+		{
+			wadLumpSize = 0;
 		}
 
 		for (int j = 0; j < MIPLEVELS; j++)
@@ -566,6 +573,15 @@ void Mod_LoadTextures(lump_t *l)
 		mt->height = LittleLong(mt->height);
 		if (mt->width & 0xF || mt->height & 0xF)
 			Sys_Error("%s: Texture %s is not 16 aligned", __func__, mt);
+
+		// A WAD lump is a file of its own: its header and palette size are read below, so it must
+		// hold everything they describe (a texture embedded in the map is bounded by the map).
+		if (wadLumpSize && !TEX_MiptexLumpBytes(mt, wadLumpSize))
+		{
+			Con_SafePrintf("WARNING: texture lump \"%.16s\" is %ux%u but only %d bytes\n", mt->name, mt->width, mt->height, wadLumpSize);
+			m->dataofs[i] = -1;
+			continue;
+		}
 
 		pixels = 85 * mt->height * mt->width / 64;
 		palette = *(uint16*)((char*)mt + sizeof(miptex_t) + pixels);
