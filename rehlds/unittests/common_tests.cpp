@@ -166,9 +166,9 @@ TEST(MiptexLumpBytes, Textures, 1000) {
 	const int px1k = 85 * 1024 * 1024 / 64;
 	testdata_t testdata[] = {
 		{ 16, 16, 256, hdr + px16 + 2 + 768, hdr + px16 + 2 + 768 },
-		{ 1024, 1024, 256, 1393452, 1393452 },		// snd_road2a, exactly
-		{ 1024, 1024, 256, 1393456, 1393452 },		// padded lump
-		{ 1024, 1024, 256, 1393451, 0 },		// palette cut short
+		{ 1024, 1024, 256, 1393452, 1393450 },		// snd_road2a as snd.wad has it: 2 bytes of padding
+		{ 1024, 1024, 256, 1393450, 1393450 },		// exactly
+		{ 1024, 1024, 256, 1393449, 0 },		// palette cut short
 		{ 1024, 1024, 256, hdr + px1k + 1, 0 },		// palette size cut short
 		{ 1024, 1024, 256, hdr + 1000, 0 },		// ends inside the pixels
 		{ 16, 16, 0, hdr + px16 + 2, hdr + px16 + 2 },
